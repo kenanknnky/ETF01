@@ -167,7 +167,7 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--ok);outline-off
 const KEY='etf-plan-v1';
 const MON=['Ocak','Şubat','Mart','Nisan','Mayıs','Haziran','Temmuz','Ağustos','Eylül','Ekim','Kasım','Aralık'];
 const MSH=['Oca','Şub','Mar','Nis','May','Haz','Tem','Ağu','Eyl','Eki','Kas','Ara'];
-const DEF={startYear:2026,years:10,base:3000,growth:5,apiKey:'',priceTime:null,prices:{},done:{},
+const DEF={startYear:2026,years:10,base:3000,growth:5,apiKey:'',priceTime:null,usdtry:0,fxTime:null,prices:{},done:{},
   etfs:[
     {s:'VOO',p:30,m:[3,7,11]},
     {s:'SCHG',p:25,m:[1,5,9]},
@@ -188,6 +188,8 @@ let modal=null;
 
 const r2=x=>Math.round((x+Number.EPSILON)*100)/100;
 const fmt=n=>(Number(n)||0).toLocaleString('tr-TR',{minimumFractionDigits:0,maximumFractionDigits:2})+' $';
+const tl=n=>(Number(n)||0).toLocaleString('tr-TR',{maximumFractionDigits:0})+' ₺';
+const fmtU=n=>(Number(n)||0).toLocaleString('tr-TR',{maximumFractionDigits:4});
 const fmt2=n=>(Number(n)||0).toLocaleString('tr-TR',{minimumFractionDigits:2,maximumFractionDigits:2})+' $';
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const years=()=>Array.from({length:S.years},(_,i)=>S.startYear+i);
@@ -212,13 +214,14 @@ function planCum(upTo,e){
 }
 function doneSum(f){return entries().filter(f).reduce((t,d)=>t+d.a,0)}
 function valueOf(list){
-  let cost=0,val=0,unpriced=0;
+  let cost=0,val=0,unpriced=0,units=0,pcost=0,nopr=0;
   for(const d of list){
     cost+=d.a;
     const cur=S.prices[d.s];
+    if(d.pr>0){units+=d.a/d.pr;pcost+=d.a}else nopr++;
     if(d.pr>0&&cur>0) val+=d.a/d.pr*cur; else {val+=d.a;unpriced++;}
   }
-  return {cost,val,unpriced};
+  return {cost,val,unpriced,units,pcost,nopr,avg:units>0?pcost/units:0};
 }
 function lateCount(){
   let n=0;
@@ -253,21 +256,22 @@ function portPage(rows,mode){
   for(const r of rows){
     const x=mode==='value'?r.val:r.cost, p=x/tot*100;
     h+=`<div class="row" style="cursor:default"><span class="box" style="background:${r.c};border-color:${r.c}"></span>
-      <span class="sym">${esc(r.s)}</span><span class="num" style="text-align:right"><b>${fmt2(x)}</b><br><span style="font-size:13px;color:var(--mute)">%${p.toFixed(1).replace('.',',')}</span></span></div>`;
+      <span class="sym">${esc(r.s)}<small class="num" style="display:block;font-weight:500;font-size:13px;color:var(--mute)">${r.units>0?fmtU(r.units)+' adet'+(r.nopr?' *':''):'adet yok'}</small></span><span class="num" style="text-align:right"><b>${fmt2(x)}</b><br><span style="font-size:13px;color:var(--mute)">%${p.toFixed(1).replace('.',',')}</span></span></div>`;
   }
-  return h+'</div></section>';
+  return h+'</div>'+(rows.some(r=>r.nopr&&r.units>0)?'<p class="note">* Alış fiyatı girilmeyen alımlar adede dahil değil.</p>':'')+'</section>';
 }
 function renderPort(){
   const all=entries(), mode=S.portMode==='value'?'value':'cost';
   const rows=S.etfs.map((e,i)=>{
     const v=valueOf(all.filter(d=>d.s===e.s));
-    return {s:e.s,c:COL[i%COL.length],cost:v.cost,val:v.val};
+    return {s:e.s,c:COL[i%COL.length],cost:v.cost,val:v.val,units:v.units,nopr:v.nopr};
   });
   const tc=rows.reduce((t,r)=>t+r.cost,0), tv=rows.reduce((t,r)=>t+r.val,0), pl=tv-tc;
   const hasPrice=S.etfs.some(e=>S.prices[e.s]>0);
   let h=`<div class="card"><div class="sum num">
     <div><span>Yatırılan</span><b>${fmt2(tc)}</b></div>
     <div><span>Güncel değer</span><b>${fmt2(tv)}</b></div>
+    <div class="wide"><span>Güncel değer TL karşılığı${S.usdtry>0?' (1 $ = '+S.usdtry.toLocaleString('tr-TR',{maximumFractionDigits:2})+' ₺)':''}</span><b>${S.usdtry>0?tl(tv*S.usdtry):'kur girilmedi'}</b></div>
     <div class="wide"><span>Kâr / zarar${hasPrice?'':' (fiyat girilince görünür)'}</span>${hasPrice&&tc?`<b class="${pl>=0?'pos':'neg'}">${pl>=0?'+':''}${fmt2(pl)} (${pl>=0?'+':''}%${(pl/tc*100).toFixed(1).replace('.',',')})</b>`:'<b>—</b>'}</div>
   </div></div>`;
   h+=`<div class="chips" style="padding-bottom:6px"><button class="chip ${mode==='cost'?'on':''}" data-act="pm" data-v="cost">Yatırılan</button><button class="chip ${mode==='value'?'on':''}" data-act="pm" data-v="value">Güncel değer</button></div>`;
@@ -298,7 +302,7 @@ function renderTrack(){
       const past=selYear<NY||(selYear===NY&&m<NM);
       const a=d?d.a:amt(selYear,e);
       h+=`<button class="row ${d?'done':''} ${!d&&past?'late':''}" data-act="open" data-y="${selYear}" data-m="${m}" data-s="${esc(e.s)}">
-        <span class="box">${d?'✓':''}</span><span class="sym">${esc(e.s)}</span><span class="amt num">${fmt2(a)}</span></button>`;
+        <span class="box">${d?'✓':''}</span><span class="sym">${esc(e.s)}${d&&d.pr>0?`<small class="num" style="display:block;font-weight:500;font-size:12px;color:var(--mute)">${fmtU(d.a/d.pr)} adet · ${fmt2(d.pr)}</small>`:''}</span><span class="amt num">${fmt2(a)}</span></button>`;
     }
     h+='</div>';
   }
@@ -330,7 +334,9 @@ function renderSum(){
     <div class="bar"><i style="width:${pc?Math.min(100,v.cost/pc*100):0}%"></i></div>
     <div class="kv num" style="margin-top:8px"><span>Yatırılan / plan</span><b>${fmt(v.cost)} / ${fmt(pc)}</b></div>
     <div class="kv num"><span>Güncel değer</span><b>${fmt(v.val)}</b></div>
-    ${cur&&v.cost?`<div class="kv num"><span>Kâr / zarar</span><b class="${p>=0?'pos':'neg'}">${p>=0?'+':''}${fmt(p)}</b></div>`:''}</div>`;
+    ${cur&&v.cost?`<div class="kv num"><span>Kâr / zarar</span><b class="${p>=0?'pos':'neg'}">${p>=0?'+':''}${fmt(p)}</b></div>`:''}
+    ${v.units>0?`<div class="kv num"><span>Adet</span><b>${fmtU(v.units)}</b></div><div class="kv num"><span>Ortalama maliyet</span><b>${fmt2(v.avg)}</b></div>`:''}
+    ${v.nopr?`<p class="note">${v.nopr} alımda alış fiyatı girilmediği için adet ve ortalama maliyete dahil değil.</p>`:''}</div>`;
   }
   return h;
 }
@@ -365,6 +371,8 @@ function renderPlan(){
   h+=`<div class="card pad"><h3>Fiyat çekme (isteğe bağlı)</h3>
     <p class="note">Güncel fiyatlar için ücretsiz bir Finnhub API anahtarı (finnhub.io) gir. Anahtar yoksa fiyatı elle yazabilirsin; uygulama internetsiz de çalışır.</p>
     <label class="f">Finnhub API anahtarı</label><input type="password" data-f="apiKey" value="${esc(S.apiKey)}" autocomplete="off">
+    <label class="f">USD/TRY kuru</label><input type="number" inputmode="decimal" data-f="usdtry" value="${S.usdtry||''}" placeholder="otomatik gelir, elle de yazabilirsin">
+    <p class="note">${S.fxTime?'Kur son güncelleme: '+new Date(S.fxTime).toLocaleString('tr-TR'):'Kur henüz çekilmedi.'}</p>
     <button class="btn sec full" style="margin-top:10px" data-act="fetch">Fiyatları şimdi çek</button>${lastErr?`<p class="note neg">Son hata: ${esc(lastErr)}</p>`:''}</div>`;
   h+=`<div class="card pad"><h3>Güvenlik</h3>
     <p class="note">Uygulama açılırken 4–5 haneli şifre sorulur; arka plandan 1 dakikadan sonra dönünce de kilitlenir. Şifre yedeğe dahil değildir.</p>
@@ -385,31 +393,58 @@ function openSheet(y,m,s){
   document.getElementById('sheetin').innerHTML=`<h3 style="margin:0 0 2px">${esc(s)} · ${MON[m-1]} ${y}</h3>
     <p class="note" style="margin:0 0 6px">${d?'Alım kayıtlı. Düzenleyebilir veya silebilirsin.':'Aldığında kaydet; tutar toplamına eklenir.'}</p>
     <label class="f">Alınan tutar ($)</label><input type="number" id="sa" inputmode="decimal" value="${a}">
-    <label class="f">Alış fiyatı ($, isteğe bağlı)</label><input type="number" id="sp" inputmode="decimal" value="${pr}" placeholder="güncel değer hesabı için">
+    <label class="f">Alış fiyatı ($, isteğe bağlı)</label><input type="number" id="sp" inputmode="decimal" value="${pr}" placeholder="adet ve güncel değer için">
+    <p class="note num" id="su" style="min-height:20px"></p>
     <div class="btns"><button class="btn sec" data-act="close">Vazgeç</button>${d?'<button class="btn del" data-act="undo">Alımı sil</button>':''}<button class="btn" data-act="save">${d?'Güncelle':'Alındı'}</button></div>`;
-  document.getElementById('sheet').classList.add('show');
+  document.getElementById('sheet').classList.add('show');suUpd();
 }
+function suUpd(){
+  const el=document.getElementById('su');if(!el)return;
+  const a=parseFloat(document.getElementById('sa').value), p=parseFloat(document.getElementById('sp').value);
+  el.textContent=(a>0&&p>0)?'≈ '+fmtU(a/p)+' adet':'Fiyat girersen adet otomatik hesaplanır.';
+}
+document.addEventListener('input',e=>{if(e.target.id==='sa'||e.target.id==='sp')suUpd()});
 function closeSheet(){document.getElementById('sheet').classList.remove('show');modal=null}
 
 /* ---------- PRICES ---------- */
 let lastErr='';
+async function fetchFx(key){
+  try{
+    if(key){
+      const r=await fetch('https://finnhub.io/api/v1/forex/rates?base=USD&token='+encodeURIComponent(key));
+      if(r.ok){const j=await r.json();const t=j&&j.quote&&j.quote.TRY;if(t>0){S.usdtry=t;S.fxTime=Date.now();return true}}
+    }
+  }catch(e){}
+  try{
+    const r=await fetch('https://open.er-api.com/v6/latest/USD');
+    const j=await r.json();const t=j&&j.rates&&j.rates.TRY;
+    if(t>0){S.usdtry=t;S.fxTime=Date.now();return true}
+  }catch(e){}
+  return false;
+}
 async function fetchPrices(){
-  if(!S.apiKey){toast('Önce Plan sekmesinden API anahtarı gir ya da fiyatı elle yaz.');return}
-  toast('Fiyatlar çekiliyor…');
-  let ok=0,errs=[];
+  toast('Güncelleniyor…');
   const key=S.apiKey.replace(/\s+/g,'');
-  for(const e of S.etfs){
-    try{
-      const r=await fetch('https://finnhub.io/api/v1/quote?symbol='+encodeURIComponent(e.s)+'&token='+encodeURIComponent(key));
-      let j=null;try{j=await r.json()}catch(x){}
-      if(r.ok&&j&&j.c>0){S.prices[e.s]=j.c;ok++}
-      else if(!r.ok) errs.push(e.s+': HTTP '+r.status+(j&&j.error?' – '+j.error:''));
-      else errs.push(e.s+': veri yok (fiyat 0 döndü)');
-    }catch(err){errs.push(e.s+': bağlantı kurulamadı (internet, içerik engelleyici ya da tarayıcı engeli)')}
-  }
-  if(ok){S.priceTime=Date.now();save()}
+  let ok=0,errs=[];
+  if(key){
+    for(const e of S.etfs){
+      try{
+        const r=await fetch('https://finnhub.io/api/v1/quote?symbol='+encodeURIComponent(e.s)+'&token='+encodeURIComponent(key));
+        let j=null;try{j=await r.json()}catch(x){}
+        if(r.ok&&j&&j.c>0){S.prices[e.s]=j.c;ok++}
+        else if(!r.ok) errs.push(e.s+': HTTP '+r.status+(j&&j.error?' – '+j.error:''));
+        else errs.push(e.s+': veri yok (fiyat 0 döndü)');
+      }catch(err){errs.push(e.s+': bağlantı kurulamadı (internet, içerik engelleyici ya da tarayıcı engeli)')}
+    }
+  }else errs.push('Finnhub API anahtarı girilmemiş');
+  const fx=await fetchFx(key);
+  if(ok)S.priceTime=Date.now();
+  if(ok||fx)save();
   lastErr=errs.length?errs[0]+(errs.length>1?' (+'+(errs.length-1)+' ETF daha)':''):'';
-  toast(ok?`${ok} fiyat güncellendi${errs.length?`, ${errs.length} alınamadı`:''}.`:'Fiyat alınamadı: '+lastErr,6000);
+  const parts=[];
+  if(ok)parts.push(ok+' fiyat');
+  if(fx)parts.push('kur ('+S.usdtry.toLocaleString('tr-TR',{maximumFractionDigits:2})+' ₺)');
+  toast(parts.length?parts.join(' ve ')+' güncellendi'+(errs.length&&key?`, ${errs.length} ETF alınamadı`:'')+'.':'Güncellenemedi: '+lastErr,6000);
   render();
 }
 
@@ -635,7 +670,7 @@ document.addEventListener('visibilitychange',()=>{
 
 render();
 if(getPin())lkOpen('unlock',false);else lkOpen('setnew',false);
-if(S.apiKey&&(!S.priceTime||Date.now()-S.priceTime>3600e3)&&navigator.onLine)fetchPrices();
+if(navigator.onLine&&Date.now()-Math.max(S.priceTime||0,S.fxTime||0)>3600e3)fetchPrices();
 })();
 </script>
 </body>
