@@ -137,6 +137,9 @@ html.locked header,html.locked main,html.locked nav{visibility:hidden}
 @media (min-height:820px){#pad{grid-template-columns:repeat(3,84px);gap:16px}#pad button{width:84px;height:84px;font-size:28px}#dots{margin-bottom:30px}}
 @media (prefers-reduced-motion:no-preference){#dots.shake{animation:sh .35s}}
 @keyframes sh{20%{transform:translateX(-10px)}40%{transform:translateX(10px)}60%{transform:translateX(-6px)}80%{transform:translateX(6px)}}
+.pager{display:flex;gap:12px;overflow-x:auto;scroll-snap-type:x mandatory;scrollbar-width:none;overscroll-behavior-x:contain;align-items:flex-start;-webkit-overflow-scrolling:touch}
+.pager::-webkit-scrollbar{display:none}
+.pg{flex:0 0 100%;min-width:0;scroll-snap-align:start;scroll-snap-stop:always}
 #lc{margin-top:18px;border:0;background:none;color:#fff;font:inherit;font-size:15px;opacity:.8;padding:10px;display:none}
 button:focus-visible,input:focus-visible{outline:3px solid var(--ok);outline-offset:2px}
 </style>
@@ -233,40 +236,42 @@ function toast(t,ms){
 
 /* ---------- PORTFÖY ---------- */
 const COL=['#2a8a57','#2f6fb0','#c9892b','#8a5cb0','#c4533f','#3aa0a8','#7a8a3a','#b05c8a'];
+function portPage(rows,mode){
+  const tot=rows.reduce((t,r)=>t+(mode==='value'?r.val:r.cost),0);
+  if(!(tot>0)) return '<section class="pg"><div class="card pad"><h3>Portföy boş</h3><p class="note">Takip sekmesinde bir alımı tiklediğinde dağılım burada görünür.</p></div></section>';
+  let off=0, arcs='';
+  for(const r of rows){
+    const x=mode==='value'?r.val:r.cost; if(!(x>0))continue;
+    const p=x/tot*100;
+    arcs+=`<circle cx="21" cy="21" r="15.915" fill="none" stroke="${r.c}" stroke-width="7" stroke-dasharray="${p} ${100-p}" stroke-dashoffset="${25-off}"></circle>`;
+    off+=p;
+  }
+  let h=`<section class="pg"><div class="card pad" style="text-align:center"><svg viewBox="0 0 42 42" width="230" height="230" role="img" aria-label="Portföy dağılımı">
+    <circle cx="21" cy="21" r="15.915" fill="none" stroke="var(--line)" stroke-width="7"></circle>${arcs}
+    <text x="21" y="20.2" text-anchor="middle" font-size="3.2" font-weight="700" fill="var(--ink)">${fmt(tot)}</text>
+    <text x="21" y="24.6" text-anchor="middle" font-size="2.1" fill="var(--mute)">${mode==='value'?'güncel değer':'yatırılan'}</text></svg></div><div class="card">`;
+  for(const r of rows){
+    const x=mode==='value'?r.val:r.cost, p=x/tot*100;
+    h+=`<div class="row" style="cursor:default"><span class="box" style="background:${r.c};border-color:${r.c}"></span>
+      <span class="sym">${esc(r.s)}</span><span class="num" style="text-align:right"><b>${fmt2(x)}</b><br><span style="font-size:13px;color:var(--mute)">%${p.toFixed(1).replace('.',',')}</span></span></div>`;
+  }
+  return h+'</div></section>';
+}
 function renderPort(){
   const all=entries(), mode=S.portMode==='value'?'value':'cost';
   const rows=S.etfs.map((e,i)=>{
     const v=valueOf(all.filter(d=>d.s===e.s));
-    return {s:e.s,c:COL[i%COL.length],cost:v.cost,val:v.val,x:mode==='value'?v.val:v.cost};
+    return {s:e.s,c:COL[i%COL.length],cost:v.cost,val:v.val};
   });
-  const tot=rows.reduce((t,r)=>t+r.x,0);
-  const tc=rows.reduce((t,r)=>t+r.cost,0), tv=rows.reduce((t,r)=>t+r.val,0);
-  let h=`<div class="chips"><button class="chip ${mode==='cost'?'on':''}" data-act="pm" data-v="cost">Yatırılan</button><button class="chip ${mode==='value'?'on':''}" data-act="pm" data-v="value">Güncel değer</button></div>`;
-  if(!(tot>0)){
-    return h+'<div class="card pad"><h3>Portföy boş</h3><p class="note">Takip sekmesinde bir alımı tiklediğinde dağılım burada görünür.</p></div>';
-  }
-  let off=0, arcs='';
-  for(const r of rows){
-    if(!(r.x>0))continue;
-    const p=r.x/tot*100;
-    arcs+=`<circle cx="21" cy="21" r="15.915" fill="none" stroke="${r.c}" stroke-width="7" stroke-dasharray="${p} ${100-p}" stroke-dashoffset="${25-off}"></circle>`;
-    off+=p;
-  }
-  h+=`<div class="card pad" style="text-align:center"><svg viewBox="0 0 42 42" width="230" height="230" role="img" aria-label="Portföy dağılımı">
-    <circle cx="21" cy="21" r="15.915" fill="none" stroke="var(--line)" stroke-width="7"></circle>${arcs}
-    <text x="21" y="20.2" text-anchor="middle" font-size="3.2" font-weight="700" fill="var(--ink)">${fmt(tot)}</text>
-    <text x="21" y="24.6" text-anchor="middle" font-size="2.1" fill="var(--mute)">${mode==='value'?'güncel değer':'yatırılan'}</text></svg></div>`;
-  h+='<div class="card">';
-  for(const r of rows){
-    const p=tot>0?r.x/tot*100:0;
-    h+=`<div class="row" style="cursor:default"><span class="box" style="background:${r.c};border-color:${r.c}"></span>
-      <span class="sym">${esc(r.s)}</span><span class="num" style="text-align:right"><b>${fmt2(r.x)}</b><br><span style="font-size:13px;color:var(--mute)">%${p.toFixed(1).replace('.',',')}</span></span></div>`;
-  }
-  h+='</div>';
-  const pl=tv-tc, hasPrice=S.etfs.some(e=>S.prices[e.s]>0);
-  h+=`<div class="card pad"><div class="kv num"><span>Toplam yatırılan</span><b>${fmt2(tc)}</b></div>
-    <div class="kv num"><span>Güncel değer</span><b>${fmt2(tv)}</b></div>
-    ${hasPrice&&tc?`<div class="kv num"><span>Kâr / zarar</span><b class="${pl>=0?'pos':'neg'}">${pl>=0?'+':''}${fmt2(pl)}</b></div>`:''}</div>`;
+  const tc=rows.reduce((t,r)=>t+r.cost,0), tv=rows.reduce((t,r)=>t+r.val,0), pl=tv-tc;
+  const hasPrice=S.etfs.some(e=>S.prices[e.s]>0);
+  let h=`<div class="card"><div class="sum num">
+    <div><span>Yatırılan</span><b>${fmt2(tc)}</b></div>
+    <div><span>Güncel değer</span><b>${fmt2(tv)}</b></div>
+    <div class="wide"><span>Kâr / zarar${hasPrice?'':' (fiyat girilince görünür)'}</span>${hasPrice&&tc?`<b class="${pl>=0?'pos':'neg'}">${pl>=0?'+':''}${fmt2(pl)} (${pl>=0?'+':''}%${(pl/tc*100).toFixed(1).replace('.',',')})</b>`:'<b>—</b>'}</div>
+  </div></div>`;
+  h+=`<div class="chips" style="padding-bottom:6px"><button class="chip ${mode==='cost'?'on':''}" data-act="pm" data-v="cost">Yatırılan</button><button class="chip ${mode==='value'?'on':''}" data-act="pm" data-v="value">Güncel değer</button></div>`;
+  h+=`<div class="pager" id="pager">${portPage(rows,'cost')}${portPage(rows,'value')}</div>`;
   return h;
 }
 
@@ -415,6 +420,20 @@ function render(){
   const sc=window.scrollY;
   app.innerHTML=tab==='port'?renderPort():tab==='track'?renderTrack():tab==='sum'?renderSum():renderPlan();
   document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('on',b.dataset.t===tab));
+  if(tab==='port'){
+    const pg=document.getElementById('pager');
+    if(pg){
+      pg.style.scrollBehavior='auto';
+      pg.scrollLeft=S.portMode==='value'?pg.clientWidth:0;
+      pg.addEventListener('scroll',()=>{
+        const m=pg.scrollLeft>pg.clientWidth/2?'value':'cost';
+        if(m!==S.portMode){
+          S.portMode=m;save();
+          document.querySelectorAll('[data-act="pm"]').forEach(c=>c.classList.toggle('on',c.dataset.v===m));
+        }
+      },{passive:true});
+    }
+  }
   window.scrollTo(0,sc);
 }
 
@@ -424,7 +443,7 @@ document.addEventListener('click',async ev=>{
   const a=b.dataset.act;
   if(a==='tab'){tab=b.dataset.t;window.scrollTo(0,0);render()}
   else if(a==='year'){selYear=+b.dataset.y;S.lastYear=selYear;save();render()}
-  else if(a==='pm'){S.portMode=b.dataset.v;save();render()}
+  else if(a==='pm'){const pg=document.getElementById('pager');if(pg)pg.scrollTo({left:b.dataset.v==='value'?pg.clientWidth:0,behavior:'smooth'})}
   else if(a==='open'){openSheet(+b.dataset.y,+b.dataset.m,b.dataset.s)}
   else if(a==='close'){closeSheet()}
   else if(a==='save'&&modal){
