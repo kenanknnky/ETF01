@@ -226,9 +226,9 @@ function lateCount(){
   return n;
 }
 
-function toast(t){
+function toast(t,ms){
   const el=document.getElementById('toast');el.textContent=t;el.style.display='block';
-  clearTimeout(toast.t);toast.t=setTimeout(()=>el.style.display='none',2600);
+  clearTimeout(toast.t);toast.t=setTimeout(()=>el.style.display='none',ms||2600);
 }
 
 /* ---------- PORTFÖY ---------- */
@@ -360,7 +360,7 @@ function renderPlan(){
   h+=`<div class="card pad"><h3>Fiyat çekme (isteğe bağlı)</h3>
     <p class="note">Güncel fiyatlar için ücretsiz bir Finnhub API anahtarı (finnhub.io) gir. Anahtar yoksa fiyatı elle yazabilirsin; uygulama internetsiz de çalışır.</p>
     <label class="f">Finnhub API anahtarı</label><input type="password" data-f="apiKey" value="${esc(S.apiKey)}" autocomplete="off">
-    <button class="btn sec full" style="margin-top:10px" data-act="fetch">Fiyatları şimdi çek</button></div>`;
+    <button class="btn sec full" style="margin-top:10px" data-act="fetch">Fiyatları şimdi çek</button>${lastErr?`<p class="note neg">Son hata: ${esc(lastErr)}</p>`:''}</div>`;
   h+=`<div class="card pad"><h3>Güvenlik</h3>
     <p class="note">Uygulama açılırken 4–5 haneli şifre sorulur; arka plandan 1 dakikadan sonra dönünce de kilitlenir. Şifre yedeğe dahil değildir.</p>
     <button class="btn sec full" style="margin-top:10px" data-act="chpin">Şifreyi değiştir</button></div>`;
@@ -387,19 +387,24 @@ function openSheet(y,m,s){
 function closeSheet(){document.getElementById('sheet').classList.remove('show');modal=null}
 
 /* ---------- PRICES ---------- */
+let lastErr='';
 async function fetchPrices(){
   if(!S.apiKey){toast('Önce Plan sekmesinden API anahtarı gir ya da fiyatı elle yaz.');return}
   toast('Fiyatlar çekiliyor…');
-  let ok=0,fail=0;
+  let ok=0,errs=[];
+  const key=S.apiKey.replace(/\s+/g,'');
   for(const e of S.etfs){
     try{
-      const r=await fetch('https://finnhub.io/api/v1/quote?symbol='+encodeURIComponent(e.s)+'&token='+encodeURIComponent(S.apiKey));
-      const j=await r.json();
-      if(j&&j.c>0){S.prices[e.s]=j.c;ok++}else fail++;
-    }catch(err){fail++}
+      const r=await fetch('https://finnhub.io/api/v1/quote?symbol='+encodeURIComponent(e.s)+'&token='+encodeURIComponent(key));
+      let j=null;try{j=await r.json()}catch(x){}
+      if(r.ok&&j&&j.c>0){S.prices[e.s]=j.c;ok++}
+      else if(!r.ok) errs.push(e.s+': HTTP '+r.status+(j&&j.error?' – '+j.error:''));
+      else errs.push(e.s+': veri yok (fiyat 0 döndü)');
+    }catch(err){errs.push(e.s+': bağlantı kurulamadı (internet, içerik engelleyici ya da tarayıcı engeli)')}
   }
   if(ok){S.priceTime=Date.now();save()}
-  toast(ok?`${ok} fiyat güncellendi${fail?`, ${fail} alınamadı`:''}.`:'Fiyat alınamadı. İnternetini ve anahtarı kontrol et.');
+  lastErr=errs.length?errs[0]+(errs.length>1?' (+'+(errs.length-1)+' ETF daha)':''):'';
+  toast(ok?`${ok} fiyat güncellendi${errs.length?`, ${errs.length} alınamadı`:''}.`:'Fiyat alınamadı: '+lastErr,6000);
   render();
 }
 
@@ -480,7 +485,7 @@ document.addEventListener('change',ev=>{
   }
   if(t.dataset.f){
     const f=t.dataset.f;
-    if(f==='apiKey'){S.apiKey=t.value.trim()}
+    if(f==='apiKey'){S.apiKey=t.value.replace(/\s+/g,'');save();return}
     else{
       let v=parseFloat(t.value);
       if(!(v>=0)){render();return}
