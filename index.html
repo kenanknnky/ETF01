@@ -169,7 +169,7 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--ok);outline-off
 const KEY='etf-plan-v1';
 const MON=['Ocak','Şubat','Mart','Nisan','Mayıs','Haziran','Temmuz','Ağustos','Eylül','Ekim','Kasım','Aralık'];
 const MSH=['Oca','Şub','Mar','Nis','May','Haz','Tem','Ağu','Eyl','Eki','Kas','Ara'];
-const DEF={startYear:2026,years:10,base:3000,growth:5,apiKey:'',priceTime:null,usdtry:0,fxTime:null,divs:[],divHist:{},divTime:null,divSkip:[],avKey:'',prices:{},done:{},
+const DEF={divTax:20,startDate:'2026-12-20',startYear:2026,years:10,base:3000,growth:5,apiKey:'',priceTime:null,usdtry:0,fxTime:null,divs:[],divHist:{},divTime:null,divSkip:[],avKey:'',prices:{},done:{},
   etfs:[
     {s:'VOO',p:30,m:[3,7,11]},
     {s:'SCHG',p:25,m:[1,5,9]},
@@ -190,10 +190,14 @@ let modal=null, dm=null, divErr='';
 
 const r2=x=>Math.round((x+Number.EPSILON)*100)/100;
 const fmt=n=>(Number(n)||0).toLocaleString('tr-TR',{minimumFractionDigits:0,maximumFractionDigits:2})+' $';
+const nt=a=>a*(1-(Number(S.divTax)||0)/100);
 const tl=n=>(Number(n)||0).toLocaleString('tr-TR',{maximumFractionDigits:0})+' ₺';
 const fmtU=n=>(Number(n)||0).toLocaleString('tr-TR',{maximumFractionDigits:4});
 const fmt2=n=>(Number(n)||0).toLocaleString('tr-TR',{minimumFractionDigits:2,maximumFractionDigits:2})+' $';
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const sd=()=>{const m=(S.startDate||'').match(/^(\d{4})-(\d{2})/);return m?(+m[1])*12+(+m[2]):0};
+const before=(y,m)=>y*12+m<sd();
+const cnt=(y,e)=>e.m.filter(m=>!before(y,m)).length;
 const years=()=>Array.from({length:S.years},(_,i)=>S.startYear+i);
 const yearly=y=>S.base*Math.pow(1+S.growth/100,y-S.startYear);
 const amt=(y,e)=>r2(yearly(y)*e.p/100/e.m.length);
@@ -204,14 +208,14 @@ function entries(){
   const ys=years(), out=[];
   for(const k in S.done){
     const [y,m,s]=k.split('|');
-    if(getEtf(s)&&ys.includes(+y)) out.push(Object.assign({y:+y,m:+m,s},S.done[k]));
+    if(getEtf(s)&&ys.includes(+y)&&!before(+y,+m)) out.push(Object.assign({y:+y,m:+m,s},S.done[k]));
   }
   return out;
 }
-function planYear(y){return S.etfs.reduce((t,e)=>t+amt(y,e)*e.m.length,0)}
+function planYear(y){return S.etfs.reduce((t,e)=>t+amt(y,e)*cnt(y,e),0)}
 function planCum(upTo,e){
   let t=0;
-  for(const y of years()){ if(y>upTo)break; t+=e?amt(y,e)*e.m.length:planYear(y); }
+  for(const y of years()){ if(y>upTo)break; t+=e?amt(y,e)*cnt(y,e):planYear(y); }
   return t;
 }
 function doneSum(f){return entries().filter(f).reduce((t,d)=>t+d.a,0)}
@@ -228,7 +232,7 @@ function valueOf(list){
 function lateCount(){
   let n=0;
   for(const y of years()) for(let m=1;m<=12;m++){
-    if(y>NY||(y===NY&&m>=NM))continue;
+    if(y>NY||(y===NY&&m>=NM)||before(y,m))continue;
     for(const e of S.etfs) if(e.m.includes(m)&&!S.done[key(y,m,e.s)]) n++;
   }
   return n;
@@ -292,6 +296,7 @@ function renderTrack(){
   </div>
   <div class="cum num">${S.etfs.map(e=>`<span>${esc(e.s)}: <b>${fmt(doneSum(d=>d.s===e.s&&d.y<=selYear))}</b> / ${fmt(planCum(selYear,e))}</span>`).join('')}</div></div>`;
   for(let m=1;m<=12;m++){
+    if(before(selYear,m)){h+=`<div class="card" style="opacity:.55"><div class="mh"><b>${MON[m-1]}</b><span>plan başlamadan önce</span></div></div>`;continue}
     const items=S.etfs.filter(e=>e.m.includes(m));
     const tot=items.reduce((t,e)=>t+amt(selYear,e),0);
     const cur=selYear===NY&&m===NM;
@@ -331,9 +336,9 @@ function renderDiv(){
   let est=0,cost=0;
   for(const e of S.etfs){const v=valueOf(all.filter(d=>d.s===e.s));est+=v.units*ttmPS(e.s);cost+=v.cost}
   let h=`<div class="card"><div class="sum num">
-    <div><span>Toplam alınan</span><b>${fmt2(tot)}</b></div>
-    <div><span>Son 12 ay alınan</span><b>${fmt2(ttm)}</b></div>
-    <div class="wide"><span>Tahmini yıllık temettü (eldeki adet × son 12 ay hisse başı)</span><b>${est>0?fmt2(est):'—'}</b>${est>0&&S.usdtry>0?`<span>≈ ${tl(est*S.usdtry)}</span>`:''}${est>0&&cost>0?`<span>Maliyete göre yaklaşık %${(est/cost*100).toFixed(1).replace('.',',')} getiri</span>`:''}</div>
+    <div><span>Toplam alınan (net)</span><b>${fmt2(nt(tot))}</b><span>brüt ${fmt2(tot)}</span></div>
+    <div><span>Son 12 ay (net)</span><b>${fmt2(nt(ttm))}</b><span>brüt ${fmt2(ttm)}</span></div>
+    <div class="wide"><span>Tahmini yıllık temettü, net (eldeki adet × son 12 ay hisse başı, %${S.divTax} stopaj sonrası)</span><b>${est>0?fmt2(nt(est)):'—'}</b>${est>0?`<span>brüt ${fmt2(est)}</span>`:''}${est>0&&S.usdtry>0?`<span>≈ ${tl(nt(est)*S.usdtry)}</span>`:''}${est>0&&cost>0?`<span>Maliyete göre yaklaşık %${(nt(est)/cost*100).toFixed(1).replace('.',',')} net getiri</span>`:''}</div>
   </div></div>`;
   h+=`<div class="btns" style="margin:0 0 6px"><button class="btn" data-act="dfetch">Temettüleri güncelle</button><button class="btn sec" data-act="dnew">Elle ekle</button></div>`;
   h+=`<p class="note" style="margin:0 0 12px">${S.avKey?(S.divTime?'Son güncelleme: '+new Date(S.divTime).toLocaleString('tr-TR')+'. Alınan tutarlar, ödeme tarihine kadar aldığın adetle otomatik hesaplanır.':'Henüz çekilmedi. "Temettüleri güncelle"ye bas.'):'Otomatik temettü için Plan sekmesine ücretsiz Alpha Vantage anahtarı gir (alphavantage.co/support/#api-key).'}</p>`;
@@ -341,19 +346,19 @@ function renderDiv(){
   for(const e of S.etfs){
     const hist=(S.divHist[e.s]||[]).slice().sort((a,b)=>b.x.localeCompare(a.x)).slice(0,4);
     const rec=list.filter(d=>d.s===e.s).reduce((t,d)=>t+d.a,0);
-    h+=`<div class="card"><div class="mh"><b>${esc(e.s)}</b><span class="num">alınan ${fmt2(rec)}</span></div>`;
+    h+=`<div class="card"><div class="mh"><b>${esc(e.s)}</b><span class="num">net ${fmt2(nt(rec))}</span></div>`;
     if(!hist.length)h+='<div class="empty">Bu ETF için temettü verisi yok.</div>';
     for(const x of hist){
       const done=S.divs.some(d=>d.s===e.s&&d.x===x.x), fut=x.x>today;
       h+=`<button class="row ${done?'done':''}" data-act="dpre" data-s="${esc(e.s)}" data-x="${esc(x.x)}">
-        <span class="box">${done?'✓':''}</span><span class="sym">${dFmt(x.x)}${fut?' · yaklaşan':''}<small class="sub">ex-date${x.p?' · ödeme '+dFmt(x.p):''}</small></span><span class="amt num">${fmtU(x.a)} $/adet</span></button>`;
+        <span class="box">${done?'✓':''}</span><span class="sym">${dFmt(x.x)}${fut?' · yaklaşan':''}<small class="sub">ex-date${x.p?' · ödeme '+dFmt(x.p):''}</small></span><span class="amt num" style="text-align:right">${fmtU(nt(x.a))} $/adet<small class="sub">brüt ${fmtU(x.a)}</small></span></button>`;
     }
     h+='</div>';
   }
-  h+=`<div class="card"><div class="mh"><b>Kayıtlı temettüler</b><span class="num">${fmt2(tot)}</span></div>`;
+  h+=`<div class="card"><div class="mh"><b>Kayıtlı temettüler (net)</b><span class="num">${fmt2(nt(tot))}</span></div>`;
   if(!list.length)h+='<div class="empty">Henüz temettü kaydı yok.</div>';
   for(const d of list){
-    h+=`<button class="row" data-act="dedit" data-id="${esc(d.id)}"><span class="sym">${dFmt(d.d)}<small class="sub">${esc(d.s)}${d.ps?' · '+fmtU(d.ps)+' $/adet':''}${d.auto?' · otomatik':''}</small></span><span class="amt num">${fmt2(d.a)}</span></button>`;
+    h+=`<button class="row" data-act="dedit" data-id="${esc(d.id)}"><span class="sym">${dFmt(d.d)}<small class="sub">${esc(d.s)}${d.ps?' · '+fmtU(d.ps)+' $/adet brüt':''}${d.auto?' · otomatik':''}</small></span><span class="amt num" style="text-align:right">${fmt2(nt(d.a))}<small class="sub">brüt ${fmt2(d.a)}</small></span></button>`;
   }
   return h+'</div>';
 }
@@ -365,8 +370,8 @@ function openDiv(id,pre){
     <p class="note" id="dn" style="margin:0 0 6px"></p>
     <label class="f">ETF</label><select id="ds" ${dm.x?'disabled':''}>${S.etfs.map(e=>`<option ${e.s===dm.s?'selected':''}>${esc(e.s)}</option>`).join('')}</select>
     <label class="f">Ödeme tarihi</label><input type="date" id="dd" value="${esc(dm.d||'')}">
-    <label class="f">Hisse başı temettü ($, isteğe bağlı)</label><input type="number" id="dp" inputmode="decimal" value="${dm.ps||''}">
-    <label class="f">Alınan toplam tutar ($)</label><input type="number" id="da" inputmode="decimal" value="${dm.a}">
+    <label class="f">Hisse başı temettü ($, brüt, isteğe bağlı)</label><input type="number" id="dp" inputmode="decimal" value="${dm.ps||''}">
+    <label class="f">Alınan toplam tutar ($, brüt)</label><input type="number" id="da" inputmode="decimal" value="${dm.a}">
     <div class="btns"><button class="btn sec" data-act="close">Vazgeç</button>${ex?'<button class="btn del" data-act="ddel">Sil</button>':''}<button class="btn" data-act="dsave">Kaydet</button></div>`;
   document.getElementById('sheet').classList.add('show');
   dUpd();
@@ -377,9 +382,9 @@ function dUpd(){
   const u=d?unitsAt(sym,d):0, n=document.getElementById('dn');
   if(ps>0&&u>0){
     if(!dm.manualA)document.getElementById('da').value=r2(u*ps);
-    n.textContent='Hisse başı '+fmtU(ps)+' $ × '+fmtU(u)+' adet ≈ '+fmt2(u*ps)+' (alım ayına göre yaklaşık). Kesin tutarı aracı kurumundaki kayıttan gir.';
+    n.textContent='Hisse başı '+fmtU(ps)+' $ × '+fmtU(u)+' adet ≈ '+fmt2(u*ps)+' brüt, '+fmt2(nt(u*ps))+' net (%'+S.divTax+' stopaj). Alım ayına göre yaklaşık bir tahmin.';
   }else if(ps>0) n.textContent='Bu tarihe kadar fiyatlı alım bulunamadı; toplam tutarı elle gir.';
-  else n.textContent='Hisse başı tutarı girersen toplam, o tarihe kadar aldığın adetle hesaplanır. İstersen toplamı doğrudan yaz.';
+  else n.textContent='Hisse başı tutarı girersen toplam, o tarihe kadar aldığın adetle hesaplanır. Toplamı brüt olarak yaz; net otomatik hesaplanır.';
 }
 document.addEventListener('input',e=>{
   if(!dm)return;
@@ -482,6 +487,10 @@ function renderPlan(){
       <div><label class="f">İlk yıl toplamı ($)</label><input type="number" inputmode="decimal" data-f="base" value="${S.base}"></div>
       <div><label class="f">Yıllık artış (%)</label><input type="number" inputmode="decimal" data-f="growth" value="${S.growth}"></div>
     </div>
+    <label class="f">Alım başlangıç tarihi</label><input type="date" data-f="startDate" value="${esc(S.startDate||'')}">
+    <p class="note">Bu tarihten önceki aylar plana, gecikme uyarılarına ve toplamlara dahil edilmez.</p>
+    <label class="f">Temettü stopajı (%)</label><input type="number" inputmode="decimal" data-f="divTax" value="${S.divTax}">
+    <p class="note">Temettü tutarları brüt tutulur, net bu orana göre hesaplanır. Gerçek oranı aracı kurumunun ekstresinden doğrula.</p>
     <p class="note">Süreyi istediğin zaman uzatabilirsin (12, 15, 20 yıl…). Tiklediğin alımlar tutarıyla birlikte saklanır; plan değişince yalnızca tiklenmemiş alımların tutarı değişir.</p></div>`;
   h+=`<div class="card pad"><h3>ETF'ler <span class="num ${sum===100?'pos':'neg'}" style="font-weight:600;font-size:13px">toplam %${r2(sum)}</span></h3>`;
   if(sum!==100) h+='<p class="note neg">Yüzdelerin toplamı %100 değil; yıllık plan tutarı buna göre sapar.</p>';
@@ -692,11 +701,13 @@ document.addEventListener('change',ev=>{
   }
   if(t.dataset.f){
     const f=t.dataset.f;
+    if(f==='startDate'){S.startDate=t.value;autoDivs();save();render();return}
     if(f==='apiKey'||f==='avKey'){S[f]=t.value.replace(/\s+/g,'');save();return}
     else{
       let v=parseFloat(t.value);
       if(!(v>=0)){render();return}
       if(f==='years'){v=Math.min(50,Math.max(1,Math.round(v)))}
+      if(f==='divTax'){v=Math.min(100,v)}
       if(f==='startYear'){v=Math.round(v)}
       S[f]=v;
     }
