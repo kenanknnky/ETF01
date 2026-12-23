@@ -57,7 +57,7 @@ header p{margin:2px 0 0;font-size:13px;opacity:.75}
 main{padding:12px calc(12px + env(safe-area-inset-right)) calc(96px + env(safe-area-inset-bottom)) calc(12px + env(safe-area-inset-left));max-width:640px;margin:0 auto}
 nav{position:fixed;left:0;right:0;bottom:0;display:flex;background:var(--card);
   border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom);z-index:5}
-nav button{flex:1;border:0;background:none;color:var(--mute);font:inherit;font-size:14px;font-weight:600;padding:14px 4px}
+nav button{flex:1;border:0;background:none;color:var(--mute);font:inherit;font-size:13px;font-weight:600;padding:14px 4px}
 nav button.on{color:var(--ink);box-shadow:inset 0 3px 0 var(--ok)}
 .chips{display:flex;gap:8px;overflow-x:auto;padding:2px 0 10px;scrollbar-width:none}
 .chips::-webkit-scrollbar{display:none}
@@ -87,6 +87,7 @@ nav button.on{color:var(--ink);box-shadow:inset 0 3px 0 var(--ok)}
 .row.done .sym,.row.done .amt{color:var(--mute)}
 .row.late .box{border-color:var(--warn)}
 .row.late .amt{color:var(--warn)}
+.sub{display:block;font-weight:500;font-size:12px;color:var(--mute)}
 .empty{padding:12px 14px;color:var(--mute);font-size:14px}
 .cum{display:flex;flex-wrap:wrap;gap:6px 14px;padding:10px 14px;font-size:13px;color:var(--ink2)}
 .cum b{color:var(--ink)}
@@ -96,7 +97,7 @@ nav button.on{color:var(--ink);box-shadow:inset 0 3px 0 var(--ok)}
 .kv b{color:var(--ink)}
 .pos{color:var(--ok)!important}.neg{color:var(--warn)!important}
 label.f{display:block;font-size:13px;color:var(--mute);margin:10px 0 4px}
-input[type=number],input[type=text],input[type=password]{width:100%;font:inherit;font-size:16px;
+input[type=number],input[type=text],input[type=password],input[type=date],select{width:100%;font:inherit;font-size:16px;
   padding:10px 12px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink)}
 .grid2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 .btn{border:0;border-radius:8px;padding:12px 16px;font:inherit;font-weight:700;background:var(--head);color:var(--headtx)}
@@ -153,6 +154,7 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--ok);outline-off
 <nav>
   <button data-act="tab" data-t="port" class="on">Portföy</button>
   <button data-act="tab" data-t="track">Takip</button>
+  <button data-act="tab" data-t="div">Temettü</button>
   <button data-act="tab" data-t="sum">Özet</button>
   <button data-act="tab" data-t="plan">Plan</button>
 </nav>
@@ -167,7 +169,7 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--ok);outline-off
 const KEY='etf-plan-v1';
 const MON=['Ocak','Şubat','Mart','Nisan','Mayıs','Haziran','Temmuz','Ağustos','Eylül','Ekim','Kasım','Aralık'];
 const MSH=['Oca','Şub','Mar','Nis','May','Haz','Tem','Ağu','Eyl','Eki','Kas','Ara'];
-const DEF={startYear:2026,years:10,base:3000,growth:5,apiKey:'',priceTime:null,usdtry:0,fxTime:null,prices:{},done:{},
+const DEF={startYear:2026,years:10,base:3000,growth:5,apiKey:'',priceTime:null,usdtry:0,fxTime:null,divs:[],divHist:{},divTime:null,prices:{},done:{},
   etfs:[
     {s:'VOO',p:30,m:[3,7,11]},
     {s:'SCHG',p:25,m:[1,5,9]},
@@ -184,7 +186,7 @@ const now=new Date(), NY=now.getFullYear(), NM=now.getMonth()+1;
 let tab='port';
 const clampYear=y=>Math.min(Math.max(y,S.startYear),S.startYear+S.years-1);
 let selYear=clampYear(S.lastYear||NY);
-let modal=null;
+let modal=null, dm=null, divErr='';
 
 const r2=x=>Math.round((x+Number.EPSILON)*100)/100;
 const fmt=n=>(Number(n)||0).toLocaleString('tr-TR',{minimumFractionDigits:0,maximumFractionDigits:2})+' $';
@@ -261,7 +263,7 @@ function portPage(rows,mode){
   return h+'</div>'+(rows.some(r=>r.nopr&&r.units>0)?'<p class="note">* Alış fiyatı girilmeyen alımlar adede dahil değil.</p>':'')+'</section>';
 }
 function renderPort(){
-  const all=entries(), mode=S.portMode==='value'?'value':'cost';
+  const all=entries();
   const rows=S.etfs.map((e,i)=>{
     const v=valueOf(all.filter(d=>d.s===e.s));
     return {s:e.s,c:COL[i%COL.length],cost:v.cost,val:v.val,units:v.units,nopr:v.nopr};
@@ -274,9 +276,7 @@ function renderPort(){
     <div class="wide"><span>Güncel değer TL karşılığı${S.usdtry>0?' (1 $ = '+S.usdtry.toLocaleString('tr-TR',{maximumFractionDigits:2})+' ₺)':''}</span><b>${S.usdtry>0?tl(tv*S.usdtry):'kur girilmedi'}</b></div>
     <div class="wide"><span>Kâr / zarar${hasPrice?'':' (fiyat girilince görünür)'}</span>${hasPrice&&tc?`<b class="${pl>=0?'pos':'neg'}">${pl>=0?'+':''}${fmt2(pl)} (${pl>=0?'+':''}%${(pl/tc*100).toFixed(1).replace('.',',')})</b>`:'<b>—</b>'}</div>
   </div></div>`;
-  h+=`<div class="chips" style="padding-bottom:6px"><button class="chip ${mode==='cost'?'on':''}" data-act="pm" data-v="cost">Yatırılan</button><button class="chip ${mode==='value'?'on':''}" data-act="pm" data-v="value">Güncel değer</button></div>`;
-  h+=`<div class="pager" id="pager">${portPage(rows,'cost')}${portPage(rows,'value')}</div>`;
-  return h;
+  return h+portPage(rows,'value');
 }
 
 /* ---------- TAKİP ---------- */
@@ -307,6 +307,94 @@ function renderTrack(){
     h+='</div>';
   }
   return h;
+}
+
+/* ---------- TEMETTÜ ---------- */
+const iso=d=>d.toISOString().slice(0,10);
+const dFmt=d=>d?new Date(d+'T00:00:00').toLocaleDateString('tr-TR'):'—';
+const newId=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,6);
+function unitsAt(sym,ex){
+  const [ey,em]=ex.split('-').map(Number), lim=ey*12+em;
+  return entries().filter(d=>d.s===sym&&d.pr>0&&(d.y*12+d.m)<lim).reduce((t,d)=>t+d.a/d.pr,0);
+}
+function ttmPS(sym){
+  const lim=iso(new Date(Date.now()-365*864e5)), today=iso(new Date());
+  return (S.divHist[sym]||[]).filter(h=>h.x>=lim&&h.x<=today).reduce((t,h)=>t+h.a,0);
+}
+function renderDiv(){
+  const today=iso(new Date()), lim=iso(new Date(Date.now()-365*864e5));
+  const list=S.divs.filter(d=>getEtf(d.s)).sort((a,b)=>b.d.localeCompare(a.d));
+  const tot=list.reduce((t,d)=>t+d.a,0), ttm=list.filter(d=>d.d>=lim).reduce((t,d)=>t+d.a,0);
+  const all=entries();
+  let est=0,cost=0;
+  for(const e of S.etfs){const v=valueOf(all.filter(d=>d.s===e.s));est+=v.units*ttmPS(e.s);cost+=v.cost}
+  let h=`<div class="card"><div class="sum num">
+    <div><span>Toplam alınan</span><b>${fmt2(tot)}</b></div>
+    <div><span>Son 12 ay alınan</span><b>${fmt2(ttm)}</b></div>
+    <div class="wide"><span>Tahmini yıllık temettü (eldeki adet × son 12 ay hisse başı)</span><b>${est>0?fmt2(est):'—'}</b>${est>0&&S.usdtry>0?`<span>≈ ${tl(est*S.usdtry)}</span>`:''}${est>0&&cost>0?`<span>Maliyete göre yaklaşık %${(est/cost*100).toFixed(1).replace('.',',')} getiri</span>`:''}</div>
+  </div></div>`;
+  h+=`<div class="btns" style="margin:0 0 6px"><button class="btn" data-act="dnew">Temettü ekle</button><button class="btn sec" data-act="dfetch">Temettüleri çek</button></div>`;
+  h+=`<p class="note" style="margin:0 0 12px">${S.divTime?'Dağıtım verisi: '+new Date(S.divTime).toLocaleString('tr-TR'):'Dağıtım verisi henüz çekilmedi.'}</p>`;
+  if(divErr)h+=`<p class="note neg" style="margin:-6px 0 12px">${esc(divErr)}</p>`;
+  for(const e of S.etfs){
+    const hist=(S.divHist[e.s]||[]).slice().sort((a,b)=>b.x.localeCompare(a.x)).slice(0,4);
+    const rec=list.filter(d=>d.s===e.s).reduce((t,d)=>t+d.a,0);
+    h+=`<div class="card"><div class="mh"><b>${esc(e.s)}</b><span class="num">alınan ${fmt2(rec)}</span></div>`;
+    if(!hist.length)h+='<div class="empty">Dağıtım verisi yok. "Temettüleri çek" ya da elle ekle.</div>';
+    for(const x of hist){
+      const done=S.divs.some(d=>d.s===e.s&&d.x===x.x), fut=x.x>today;
+      h+=`<button class="row ${done?'done':''}" data-act="dpre" data-s="${esc(e.s)}" data-x="${esc(x.x)}">
+        <span class="box">${done?'✓':''}</span><span class="sym">${dFmt(x.x)}${fut?' · yaklaşan':''}<small class="sub">ex-date${x.p?' · ödeme '+dFmt(x.p):''}</small></span><span class="amt num">${fmtU(x.a)} $/adet</span></button>`;
+    }
+    h+='</div>';
+  }
+  h+=`<div class="card"><div class="mh"><b>Kayıtlı temettüler</b><span class="num">${fmt2(tot)}</span></div>`;
+  if(!list.length)h+='<div class="empty">Henüz temettü kaydı yok.</div>';
+  for(const d of list){
+    h+=`<button class="row" data-act="dedit" data-id="${esc(d.id)}"><span class="sym">${dFmt(d.d)}<small class="sub">${esc(d.s)}${d.ps?' · '+fmtU(d.ps)+' $/adet':''}</small></span><span class="amt num">${fmt2(d.a)}</span></button>`;
+  }
+  return h+'</div>';
+}
+function openDiv(id,pre){
+  const ex=id?S.divs.find(d=>d.id===id):null;
+  let note='Aldığın toplam tutarı gir.';
+  if(ex){dm=Object.assign({},ex)}
+  else{
+    dm={id:null,s:pre?pre.s:S.etfs[0].s,x:pre?pre.x:null,ps:pre?pre.ps:null,d:pre?(pre.p||pre.x):iso(new Date()),a:''};
+    if(pre){
+      const u=unitsAt(pre.s,pre.x);
+      if(u>0){dm.a=r2(u*pre.ps);note=`Hisse başı ${fmtU(pre.ps)} $ × ${fmtU(u)} adet ≈ ${fmt2(dm.a)}. Alım ayına göre yaklaşık bir tahmin; kesin tutarı aracı kurumundaki kayıttan gir.`}
+      else note=`Hisse başı ${fmtU(pre.ps)} $. Fiyatlı alım bulunamadığı için adet hesaplanamadı; tutarı elle gir.`;
+    }
+  }
+  document.getElementById('sheetin').innerHTML=`<h3 style="margin:0 0 2px">Temettü kaydı</h3>
+    <p class="note" style="margin:0 0 6px">${note}</p>
+    <label class="f">ETF</label><select id="ds" ${dm.x?'disabled':''}>${S.etfs.map(e=>`<option ${e.s===dm.s?'selected':''}>${esc(e.s)}</option>`).join('')}</select>
+    <label class="f">Ödeme tarihi</label><input type="date" id="dd" value="${esc(dm.d||'')}">
+    <label class="f">Alınan toplam tutar ($)</label><input type="number" id="da" inputmode="decimal" value="${dm.a}">
+    <div class="btns"><button class="btn sec" data-act="close">Vazgeç</button>${ex?'<button class="btn del" data-act="ddel">Sil</button>':''}<button class="btn" data-act="dsave">Kaydet</button></div>`;
+  document.getElementById('sheet').classList.add('show');
+}
+async function fetchDivs(){
+  const key=S.apiKey.replace(/\s+/g,'');
+  if(!key){toast('Önce Plan sekmesinden Finnhub API anahtarını gir.');return}
+  toast('Temettüler çekiliyor…');
+  const from=iso(new Date(Date.now()-2*365*864e5)), to=iso(new Date(Date.now()+120*864e5));
+  let ok=0,errs=[];
+  for(const e of S.etfs){
+    try{
+      const r=await fetch('https://finnhub.io/api/v1/stock/dividend?symbol='+encodeURIComponent(e.s)+'&from='+from+'&to='+to+'&token='+encodeURIComponent(key));
+      let j=null;try{j=await r.json()}catch(x){}
+      if(r.ok&&Array.isArray(j)){
+        S.divHist[e.s]=j.map(x=>({x:x.date||x.exDate||'',p:x.payDate||'',a:+(x.amount||0)})).filter(x=>x.x&&x.a>0);
+        ok++;
+      }else errs.push(e.s+': HTTP '+r.status+(j&&j.error?' – '+j.error:''));
+    }catch(err){errs.push(e.s+': bağlantı kurulamadı')}
+  }
+  if(ok){S.divTime=Date.now();save()}
+  divErr=errs.length?errs[0]+(errs.length>1?' (+'+(errs.length-1)+' ETF daha)':'')+(/40[13]|access/i.test(errs[0])?'. Bu veri ücretsiz pakette olmayabilir; temettüleri elle ekleyebilirsin.':''):'';
+  toast(ok?ok+' ETF için temettü verisi güncellendi'+(errs.length?', '+errs.length+' alınamadı':'')+'.':'Temettü verisi alınamadı.',5000);
+  render();
 }
 
 /* ---------- ÖZET ---------- */
@@ -404,7 +492,7 @@ function suUpd(){
   el.textContent=(a>0&&p>0)?'≈ '+fmtU(a/p)+' adet':'Fiyat girersen adet otomatik hesaplanır.';
 }
 document.addEventListener('input',e=>{if(e.target.id==='sa'||e.target.id==='sp')suUpd()});
-function closeSheet(){document.getElementById('sheet').classList.remove('show');modal=null}
+function closeSheet(){document.getElementById('sheet').classList.remove('show');modal=null;dm=null}
 
 /* ---------- PRICES ---------- */
 let lastErr='';
@@ -453,7 +541,7 @@ function render(){
   document.getElementById('sub').textContent=S.startYear+'–'+(S.startYear+S.years-1)+' · '+S.etfs.map(e=>e.s+' %'+e.p).join(' · ');
   const app=document.getElementById('app');
   const sc=window.scrollY;
-  app.innerHTML=tab==='port'?renderPort():tab==='track'?renderTrack():tab==='sum'?renderSum():renderPlan();
+  app.innerHTML=tab==='port'?renderPort():tab==='div'?renderDiv():tab==='track'?renderTrack():tab==='sum'?renderSum():renderPlan();
   document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('on',b.dataset.t===tab));
   if(tab==='port'){
     const pg=document.getElementById('pager');
@@ -497,6 +585,7 @@ document.addEventListener('click',async ev=>{
     const e=S.etfs[+b.dataset.i];
     if(confirm(e.s+' çıkarılsın mı? Bu ETF için tiklediğin alımlar da silinir.')){
       Object.keys(S.done).forEach(k=>{if(k.split('|')[2]===e.s)delete S.done[k]});
+      S.divs=S.divs.filter(d=>d.s!==e.s);delete S.divHist[e.s];
       S.etfs.splice(+b.dataset.i,1);save();render();
     }
   }
@@ -510,6 +599,24 @@ document.addEventListener('click',async ev=>{
   }
   else if(a==='fetch'){fetchPrices()}
   else if(a==='chpin'){lkOpen('old',true)}
+  else if(a==='dfetch'){fetchDivs()}
+  else if(a==='dnew'){openDiv(null,null)}
+  else if(a==='dedit'){openDiv(b.dataset.id,null)}
+  else if(a==='dpre'){
+    const ex=S.divs.find(d=>d.s===b.dataset.s&&d.x===b.dataset.x);
+    if(ex){openDiv(ex.id,null);return}
+    const h=(S.divHist[b.dataset.s]||[]).find(x=>x.x===b.dataset.x);
+    if(h)openDiv(null,{s:b.dataset.s,x:h.x,p:h.p,ps:h.a});
+  }
+  else if(a==='dsave'&&dm){
+    const v=parseFloat(document.getElementById('da').value), d=document.getElementById('dd').value, sym=document.getElementById('ds').value;
+    if(!(v>0)){toast('Geçerli bir tutar gir.');return}
+    if(!d){toast('Ödeme tarihini seç.');return}
+    if(dm.id){const t=S.divs.find(x=>x.id===dm.id);if(t){t.s=sym;t.d=d;t.a=r2(v)}}
+    else S.divs.push({id:newId(),s:sym,d,a:r2(v),x:dm.x||null,ps:dm.ps||null});
+    save();closeSheet();render();
+  }
+  else if(a==='ddel'&&dm&&dm.id){S.divs=S.divs.filter(x=>x.id!==dm.id);save();closeSheet();render()}
   else if(a==='export'){
     const url=URL.createObjectURL(new Blob([JSON.stringify(S,null,1)],{type:'application/json'}));
     const l=document.createElement('a');l.href=url;l.download='etf-takip-yedek-'+new Date().toISOString().slice(0,10)+'.json';l.click();
