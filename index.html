@@ -169,7 +169,7 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--ok);outline-off
 const KEY='etf-plan-v1';
 const MON=['Ocak','Şubat','Mart','Nisan','Mayıs','Haziran','Temmuz','Ağustos','Eylül','Ekim','Kasım','Aralık'];
 const MSH=['Oca','Şub','Mar','Nis','May','Haz','Tem','Ağu','Eyl','Eki','Kas','Ara'];
-const DEF={divTax:20,startDate:'2026-12-20',startYear:2026,years:10,base:3000,growth:5,apiKey:'',priceTime:null,usdtry:0,fxTime:null,divs:[],divHist:{},divTime:null,divSkip:[],avKey:'',prices:{},done:{},
+const DEF={rates:{},divTax:20,startDate:'2026-12-20',startYear:2026,years:10,base:3000,growth:5,apiKey:'',priceTime:null,usdtry:0,fxTime:null,divs:[],divHist:{},divTime:null,divSkip:[],avKey:'',prices:{},done:{},
   etfs:[
     {s:'VOO',p:30,m:[3,7,11]},
     {s:'SCHG',p:25,m:[1,5,9]},
@@ -199,7 +199,8 @@ const sd=()=>{const m=(S.startDate||'').match(/^(\d{4})-(\d{2})/);return m?(+m[1
 const before=(y,m)=>y*12+m<sd();
 const cnt=(y,e)=>e.m.filter(m=>!before(y,m)).length;
 const years=()=>Array.from({length:S.years},(_,i)=>S.startYear+i);
-const yearly=y=>S.base*Math.pow(1+S.growth/100,y-S.startYear);
+const rateOf=y=>(S.rates&&S.rates[y]!==undefined)?S.rates[y]:S.growth;
+const yearly=y=>{let v=S.base;for(let k=S.startYear+1;k<=y;k++)v*=1+rateOf(k)/100;return v};
 const amt=(y,e)=>r2(yearly(y)*e.p/100/e.m.length);
 const key=(y,m,s)=>y+'|'+m+'|'+s;
 const getEtf=s=>S.etfs.find(e=>e.s===s);
@@ -286,7 +287,7 @@ function renderPort(){
 /* ---------- TAKİP ---------- */
 function renderTrack(){
   const ys=years();
-  let h='<div class="chips">'+ys.map(y=>`<button class="chip ${y===selYear?'on':''}" data-act="year" data-y="${y}">${y}<small>${y===S.startYear?'başlangıç':'+%'+S.growth+' ile'}</small></button>`).join('')+'</div>';
+  let h='<div class="chips">'+ys.map(y=>`<button class="chip ${y===selYear?'on':''}" data-act="year" data-y="${y}">${y}<small>${y===S.startYear?'başlangıç':(rateOf(y)>=0?'+':'')+'%'+rateOf(y)}</small></button>`).join('')+'</div>';
   const yd=doneSum(d=>d.y===selYear), yp=planYear(selYear);
   const cd=doneSum(d=>d.y<=selYear), cp=planCum(selYear);
   h+=`<div class="card"><div class="sum num">
@@ -485,13 +486,20 @@ function renderPlan(){
       <div><label class="f">Başlangıç yılı</label><input type="number" inputmode="numeric" data-f="startYear" value="${S.startYear}"></div>
       <div><label class="f">Süre (yıl)</label><input type="number" inputmode="numeric" data-f="years" value="${S.years}"></div>
       <div><label class="f">İlk yıl toplamı ($)</label><input type="number" inputmode="decimal" data-f="base" value="${S.base}"></div>
-      <div><label class="f">Yıllık artış (%)</label><input type="number" inputmode="decimal" data-f="growth" value="${S.growth}"></div>
+      <div><label class="f">Varsayılan yıllık artış (%)</label><input type="number" inputmode="decimal" data-f="growth" value="${S.growth}"></div>
     </div>
     <label class="f">Alım başlangıç tarihi</label><input type="date" data-f="startDate" value="${esc(S.startDate||'')}">
     <p class="note">Bu tarihten önceki aylar plana, gecikme uyarılarına ve toplamlara dahil edilmez.</p>
     <label class="f">Temettü stopajı (%)</label><input type="number" inputmode="decimal" data-f="divTax" value="${S.divTax}">
     <p class="note">Temettü tutarları brüt tutulur, net bu orana göre hesaplanır. Gerçek oranı aracı kurumunun ekstresinden doğrula.</p>
     <p class="note">Süreyi istediğin zaman uzatabilirsin (12, 15, 20 yıl…). Tiklediğin alımlar tutarıyla birlikte saklanır; plan değişince yalnızca tiklenmemiş alımların tutarı değişir.</p></div>`;
+  h+=`<div class="card pad"><h3>Yıllara özel artış</h3><p class="note">Her yılın artışı, bir önceki yılın toplamına uygulanır. Boş bırakırsan varsayılan artış (%${S.growth}) kullanılır.</p>`;
+  for(const y of years()){
+    if(y===S.startYear){h+=`<div class="kv num"><span>${y} (başlangıç)</span><b>${fmt(yearly(y))}</b></div>`;continue}
+    const ov=S.rates&&S.rates[y];
+    h+=`<div style="display:flex;align-items:center;gap:10px;padding:6px 0;border-top:1px solid var(--line)"><span style="flex:0 0 52px;font-weight:600">${y}</span><input type="number" inputmode="decimal" step="any" data-ry="${y}" value="${ov!==undefined?ov:''}" placeholder="%${S.growth}" style="flex:1"><b class="num" style="flex:0 0 100px;text-align:right">${fmt(yearly(y))}</b></div>`;
+  }
+  h+='</div>';
   h+=`<div class="card pad"><h3>ETF'ler <span class="num ${sum===100?'pos':'neg'}" style="font-weight:600;font-size:13px">toplam %${r2(sum)}</span></h3>`;
   if(sum!==100) h+='<p class="note neg">Yüzdelerin toplamı %100 değil; yıllık plan tutarı buna göre sapar.</p>';
   S.etfs.forEach((e,i)=>{
@@ -712,6 +720,12 @@ document.addEventListener('change',ev=>{
       S[f]=v;
     }
     selYear=clampYear(selYear);
+    save();render();
+  }
+  else if(t.dataset.ry){
+    const y=t.dataset.ry, v=parseFloat(t.value);
+    S.rates=S.rates||{};
+    if(t.value.trim()===''||isNaN(v))delete S.rates[y];else S.rates[y]=Math.max(-100,v);
     save();render();
   }
   else if(t.dataset.etf!==undefined){
